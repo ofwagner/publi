@@ -139,8 +139,9 @@ h2{font:700 clamp(30px,4.4vw,42px)/1.1 var(--serif);margin:0 0 22px;letter-spaci
 
 /* Novedades (desde la hoja de Google «Cris y Otto · Novedades») */
 .nov-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}
-.nov-list li{background:var(--paper);border-radius:16px;padding:16px 20px;box-shadow:var(--shadow);border-left:5px solid var(--otto);white-space:pre-line;overflow-wrap:anywhere}
-.nov-list li:first-child{border-left-color:var(--cris)}
+.nov-list>li{background:var(--paper);border-radius:16px;padding:16px 20px;box-shadow:var(--shadow);border-left:5px solid var(--otto);overflow-wrap:anywhere}
+.nov-list>li:first-child{border-left-color:var(--cris)}
+.nov-list ul{list-style:disc;margin:6px 0;padding-left:1.3em} .nov-list ul li{margin:3px 0}
 .nov-list a{color:var(--otto);font-weight:600}
 
 /* Escúchanos */
@@ -706,19 +707,45 @@ if(window.parent !== window){
     if(cell || row.length){ row.push(cell); rows.push(row); }
     return rows;
   }
-  /* Texto → HTML: las direcciones http(s):// y www. se convierten en enlaces; todo lo demás se escapa */
-  function linkify(s){
-    var re = /(?:https?:\/\/|www\.)[^\s<>"']*[^\s<>"'.,;:!?)»]/g, out = '', last = 0, m;
+  /* Texto → HTML con un Markdown sencillo: **negrita**, *cursiva* o _cursiva_, [texto](enlace),
+     líneas que empiezan por «- » o «• » como lista, y las direcciones http(s)://, www. sueltas como enlace.
+     Todo lo demás se escapa, así que desde la hoja no se puede meter HTML. */
+  function fmt(h){
+    return h.replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, '<strong>$1</strong>')
+            .replace(/\*(?=\S)([^*]*?\S)\*/g, '<em>$1</em>')
+            .replace(/(^|[^\w])_(?=\S)([^_]*?\S)_(?!\w)/g, '$1<em>$2</em>');
+  }
+  function enlace(u, txt){
+    var ext = !/^mailto:/i.test(u);
+    return '<a href="' + escH(/^www\./i.test(u) ? 'https://' + u : u) + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + '>' + txt + '</a>';
+  }
+  function inline(s){
+    var re = /\[([^\]\n]+)\]\(\s*((?:https?:\/\/|mailto:|www\.)[^\s()]+)\s*\)|(?:https?:\/\/|www\.)[^\s<>"'()]*[^\s<>"'.,;:!?()»]/gi;
+    var tok = [], out = '', last = 0, m;
+    s = s.replace(/[\u0000\u0001]/g, '');
     while((m = re.exec(s))){
-      var u = m[0];
-      out += escH(s.slice(last, m.index)) + '<a href="' + escH(/^www\./i.test(u) ? 'https://' + u : u) + '" target="_blank" rel="noopener">' + escH(u) + '</a>';
+      out += s.slice(last, m.index) + '\u0000' + tok.length + '\u0001';
+      tok.push(m[1] !== undefined ? enlace(m[2], fmt(escH(m[1]))) : enlace(m[0], escH(m[0])));
       last = re.lastIndex;
     }
-    return out + escH(s.slice(last));
+    out = fmt(escH(out + s.slice(last)));
+    return out.replace(/\u0000(\d+)\u0001/g, function(_, i){ return tok[+i]; });
+  }
+  function md(s){
+    var html = '', lista = [], txt = [];
+    function cierraTxt(){ if(txt.length){ html += txt.join('<br>'); txt = []; } }
+    function cierraLista(){ if(lista.length){ html += '<ul>' + lista.map(function(l){ return '<li>' + l + '</li>'; }).join('') + '</ul>'; lista = []; } }
+    s.split(/\r?\n/).forEach(function(l){
+      var m = /^\s*[-•]\s+(.*)$/.exec(l);
+      if(m){ cierraTxt(); lista.push(inline(m[1])); }
+      else { cierraLista(); txt.push(inline(l)); }
+    });
+    cierraTxt(); cierraLista();
+    return html;
   }
   function show(items){
     if(!items || !items.length){ sec.hidden = true; return; }
-    list.innerHTML = items.map(function(t){ return '<li>' + linkify(t) + '</li>'; }).join('');
+    list.innerHTML = items.map(function(t){ return '<li>' + md(t) + '</li>'; }).join('');
     sec.hidden = false;
   }
   try{ show(JSON.parse(localStorage.getItem(KEY) || 'null')); }catch(e){}
